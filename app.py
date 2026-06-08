@@ -63,6 +63,17 @@ MEDIUM_PRIORITY_AGENCIES = [
 
 ALL_TARGET_AGENCIES = HIGH_PRIORITY_AGENCIES + MEDIUM_PRIORITY_AGENCIES
 
+MEDIUM_JOB_CATEGORIES = [
+    'Engineering, Architecture, & Planning Policy',
+]
+
+HIGH_JOB_CATEGORIES = ['Technology, Data & Innovation','Policy, Research & Analysis']
+
+
+JOB_CATEGORY_TIERS = [
+    (HIGH_JOB_CATEGORIES, 'HIGH'),
+    (MEDIUM_JOB_CATEGORIES, 'MEDIUM')
+]
 
 params = {
 
@@ -122,7 +133,7 @@ def rank_job(row):
     title_points = 2 if priority_title else 0
     score += title_points
 
-    agency = row['agency'].upper()
+    agency = str(row['agency'].upper())
     agency_priority = 'LOW'  # default
     agency_points = 0
     for agencies, priority in AGENCY_TIERS:
@@ -130,8 +141,18 @@ def rank_job(row):
             agency_priority = priority
             agency_points = 2 if agency_priority == "HIGH" else 1
             break
+
+    category = str(row['job_category'].upper())
+    category_priority = 'LOW'
+    category_points = 0
+    for categories, priority in JOB_CATEGORY_TIERS:
+        if any(sector.upper() in category for sector in categories):
+            category_priority = priority
+            category_points = 2 if category_priority == "HIGH" else 1
+            break
+
     
-    score += agency_points
+    score += agency_points + category_points
     return score
 
 
@@ -139,13 +160,13 @@ df['Job Score'] = df.apply(rank_job, axis=1)
 
 
 col_rename = {
-    'job_id':                      'Job ID',
-    'agency':                      'Agency',
-    'number_of_positions':         '# Positions',
     'business_title':              'Title',
+    'agency':                      'Agency',
+    'job_id':                      'Job ID',  
     'posting_date':                'Posted',
     'post_until':                  'Closes',
     'full_time_part_time_indicator': 'FT/PT',
+    'number_of_positions':         '# Positions',
     'salary_range_from':           'Salary Min',
     'salary_range_to':             'Salary Max',
     'job_category':                'Category',
@@ -153,11 +174,14 @@ col_rename = {
     'minimum_qual_requirements':   'Min Quals',
     'preferred_skills':            'Preferred Skills',
     'to_apply':                    'How to Apply',
+    
 }
 
 df = df.rename(columns=col_rename)
 
 top_jobs = df.sort_values(by="Job Score", ascending=False)
+
+top_jobs['Posted'] = pd.to_datetime(top_jobs['Posted']).dt.strftime('%d-%b-%Y').str.upper()
 
 top_jobs[top_jobs['Job Score'] > 0]
 
@@ -169,15 +193,27 @@ def get_latest_csv():
     files = sorted(glob.glob('data/*.csv'))
     return files[-1] if files else None
 
+overrides = {
+    "Job ID":       {"width": 50},
+    "# Positions":  {"width": 50},
+    "FT/PT":        {"width": 50},
+}
+
+columnDefs = [
+    {"field": col, **overrides.get(col, {})}
+    for col in top_jobs.columns
+]
+
 app = Dash(external_stylesheets=[dag.themes.BASE, dag.themes.ALPINE])
 
 grid = dag.AgGrid(
     id="most_recent_top_jobs",
     rowData=top_jobs.to_dict("records"),
-    columnDefs=[{"field": i} for i in df.columns],
-    dashGridOptions={"theme": "legacy", "pagination": True, "paginationPageSize": 20},
+    columnDefs=columnDefs,
+    dashGridOptions={"theme": "legacy", "pagination": True, "paginationPageSize": 20, "enableCellTextSelection": True},
     className="ag-theme-alpine-dark",
     style={"height": "800px"},
+    
 
 )
 
